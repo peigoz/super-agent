@@ -22,7 +22,8 @@ export class ChannelGateway {
     this.channels.set(channel.name, channel);
 
     channel.onMessage?.((msg: IncomingMessage) => {
-      this.handleIncoming(channel.name, msg);
+      // 不 await：长连接要求 3 秒内 ack，agent 一轮可能跑几十秒
+      void this.handleIncoming(channel.name, msg);
     });
   }
 
@@ -57,33 +58,42 @@ export class ChannelGateway {
     messages.push(userMsg);
 
     const system = this.options.buildSystem();
-    await agentLoop({model: this.options.model, registry: this.options.registry, messages, system});
+    const channel = this.channels.get(channelName);
+    if (!channel) return;
 
-    // 从 messages 里取最后一条 assistant 消息作为回复
-    const lastMsg = messages[ messages.length - 1 ];
-    let replyText = '';
-    if (lastMsg && lastMsg.role === 'assistant') {
-      const content = lastMsg.content;
-      if (typeof content === 'string') {
-        replyText = content;
-      } else if (Array.isArray(content)) {
-        replyText = content
-          .filter((c: any) => c.type === 'text')
-          .map((c: any) => c.text)
-          .join('');
+    const target: OutgoingMessage = {
+      channelId: msg.channelId,
+      recipientId: msg.senderId,
+      text: '',
+      replyTo: msg.messageId,
+    };
+
+    // 通道支持流式 → 边跑边推；否则跑完再整体发送
+    if (channel.stream) {
+      try {
+        await channel.stream(target, async (emit) => {
+          await agentLoop({
+            model: this.options.model,
+            registry: this.options.registry,
+            messages,
+            system,
+            onTextDelta: emit,
+          });
+        });
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        console.error(`  [${channelName}] ✗ 流式回复失败: ${m}`);
       }
+      return;
     }
 
+    await agentLoop({model: this.options.model, registry: this.options.registry, messages, system});
+
+    const replyText = lastAssistantText(messages);
     if (replyText) {
-      const channel = this.channels.get(channelName);
-      if (channel) {
-        await channel.send({
-          channelId: msg.channelId,
-          recipientId: msg.senderId,
-          text: replyText,
-        });
-        console.log(`  [${channelName}] → ${replyText.slice(0, 80)}${replyText.length > 80 ? '...' : ''}`);
-      }
+      target.text = replyText;
+      await channel.send(target);
+      console.log(`  [${channelName}] → ${replyText.slice(0, 80)}${replyText.length > 80 ? '...' : ''}`);
     }
   }
 
@@ -93,4 +103,20 @@ export class ChannelGateway {
       description: ch.description,
     }));
   }
+}
+
+/** 取消息历史里最后一条 assistant 的文本内容 */
+function lastAssistantText(messages: ModelMessage[]): string {
+  const lastMsg = messages[ messages.length - 1 ];
+  if (!lastMsg || lastMsg.role !== 'assistant') return '';
+
+  const content = lastMsg.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((c: any) => c.type === 'text')
+      .map((c: any) => c.text)
+      .join('');
+  }
+  return '';
 }

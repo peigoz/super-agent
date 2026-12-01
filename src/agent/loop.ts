@@ -24,6 +24,8 @@ export interface AgentLoopOptions {
   tracker?: UsageTracker,
   signal?: AbortSignal,
   trace?: LocalTraceRecorder,
+  /** 每段回答文本产出时回调一次，供 Channel 做流式输出 */
+  onTextDelta?: (delta: string) => void | Promise<void>,
 }
 export async function agentLoop({
   model,
@@ -33,6 +35,7 @@ export async function agentLoop({
   tracker,
   signal,
   trace,
+  onTextDelta,
 }: AgentLoopOptions) {
   let step = 0;
   resetHistory();
@@ -59,6 +62,7 @@ export async function agentLoop({
             case 'text-delta':
               process.stdout.write(part.text);
               fullText += part.text;
+              await onTextDelta?.(part.text);
               break;
 
             case 'tool-call':
