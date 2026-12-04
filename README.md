@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **Agent Loop**：主循环 + 循环检测 + 失败重试，REPL 交互形态
+- **Agent Loop**：主循环流式输出 + 循环检测 + 失败重试，REPL 交互形态
 - **工具系统**：内置文件读写、Bash、网络抓取、搜索等常驻工具，支持 `shouldDefer` 懒加载（低频工具仅注册摘要，由 `tool_search` 按需取回完整 schema）
 - **上下文工程（三层防线）**：Token 估算 → 工具结果截断 / TTL 清理 → LLM 摘要压缩兜底；PromptBuilder 按"前缀稳定优先"顺序组装 system prompt 以命中缓存
 - **多 Agent**：`spawn_agent` 同步派生子 Agent，结果回注父上下文，支持深度 / 并发 / 超时限制
@@ -19,7 +19,6 @@
 - **Cron 定时任务**：Agent 可自主创建定时任务，croner 执行并回注 Agent Loop
 - **Vibe Coding 预览**：`start_preview` 在浏览器实时编译预览 Agent 生成的 TSX
 - **会话持久化**：JSONL 存储，`--continue` 恢复上次会话
-- **Mock 模型**：无 API Key 时自动降级为本地 mock 模型，开箱即跑
 
 ## 技术栈
 
