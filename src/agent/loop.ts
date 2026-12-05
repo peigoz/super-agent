@@ -11,6 +11,16 @@ const MAX_RETRIES = 3;
 
 const TOKEN_BUDGET = 200_000;
 
+/** 工具参数/结果作为进度行的截断长度（write 之类的大参数不宜全量输出） */
+const TOOL_DETAIL_LIMIT = 200;
+
+/** 工具事件格式化成一行进度文本，追加进 onTextDelta 流，保证卡片连贯 */
+function toolEventLine(event: {phase: 'call' | 'result'; name: string; input?: unknown; output?: unknown}): string {
+  const payload = JSON.stringify(event.phase === 'call' ? event.input : event.output) ?? '';
+  const detail = payload.length > TOOL_DETAIL_LIMIT ? `\n ${payload.slice(0, TOOL_DETAIL_LIMIT)}…` : payload;
+  return `\n🔧 [${event.phase === 'call' ? '调用' : '结果'}: \`${event.name}\`]  ${detail}\n`;
+}
+
 export interface BudgetState {
   used: number;
   limit: number;
@@ -24,7 +34,7 @@ export interface AgentLoopOptions {
   tracker?: UsageTracker,
   signal?: AbortSignal,
   trace?: LocalTraceRecorder,
-  /** 每段回答文本产出时回调一次，供 Channel 做流式输出 */
+  /** 每段回答文本产出时回调一次，供 Channel 做流式输出（含工具调用/结果进度，保证卡片连贯） */
   onTextDelta?: (delta: string) => void | Promise<void>,
 }
 export async function agentLoop({
@@ -69,6 +79,7 @@ export async function agentLoop({
               hasToolCall = true;
               lastToolCall = {name: part.toolName, input: part.input};
               console.log(`  [调用: ${part.toolName}(${JSON.stringify(part.input)})]`);
+              await onTextDelta?.(toolEventLine({phase: 'call', name: part.toolName, input: part.input}));
 
               const detection = detect(part.toolName, part.input);
               if (detection.stuck) {
@@ -90,6 +101,7 @@ export async function agentLoop({
               if (lastToolCall) {
                 recordResult(lastToolCall.name, lastToolCall.input, part.output);
               }
+              await onTextDelta?.(toolEventLine({phase: 'result', name: part.toolName, output: part.output}));
               break;
           }
         }

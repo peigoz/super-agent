@@ -69,6 +69,7 @@ export class ChannelGateway {
     };
 
     // 通道支持流式 → 边跑边推；否则跑完再整体发送
+    // 工具调用/结果进度也走 onTextDelta 追加，卡片内容连贯不割裂
     if (channel.stream) {
       try {
         await channel.stream(target, async (emit) => {
